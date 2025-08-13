@@ -1,0 +1,172 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  username    String   @unique
+  displayName String
+  avatarUrl   String?
+  githubId    String   @unique
+  githubUsername String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relationships
+  memberships Membership[]
+
+  @@map("users")
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  domain    String?  @unique
+  logoUrl   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationships
+  memberships   Membership[]
+  conversations Conversation[]
+
+  @@map("organizations")
+}
+
+model Membership {
+  id             String           @id @default(cuid())
+  userId         String
+  organizationId String
+  role           MembershipRole   @default(MEMBER)
+  displayName    String?
+  title          String?
+  timezone       String?
+  status         MembershipStatus @default(ACTIVE)
+  joinedAt       DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  // Relationships
+  user         User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Conversation relationships
+  conversationParticipants ConversationParticipant[]
+  messagesCreated          Message[]                 @relation("MessageSender")
+  createdConversations     Conversation[]            @relation("ConversationCreator")
+  reactions                Reaction[]
+
+  @@unique([userId, organizationId])
+  @@map("memberships")
+}
+
+model Conversation {
+  id             String           @id @default(cuid())
+  organizationId String
+  name           String?
+  description    String?
+  type           ConversationType
+  isPrivate      Boolean          @default(false)
+  isArchived     Boolean          @default(false)
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  // Relationships
+  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    Membership               @relation("ConversationCreator", fields: [createdById], references: [id])
+  participants ConversationParticipant[]
+  messages     Message[]
+
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  id             String    @id @default(cuid())
+  conversationId String
+  membershipId   String
+  joinedAt       DateTime  @default(now())
+  lastReadAt     DateTime?
+
+  // Relationships
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  membership   Membership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, membershipId])
+  @@map("conversation_participants")
+}
+
+model Message {
+  id                 String      @id @default(cuid())
+  conversationId     String
+  senderMembershipId String
+  content            String
+  messageType        MessageType @default(TEXT)
+  threadId           String?
+  editedAt           DateTime?
+  deletedAt          DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  // Relationships
+  conversation  Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender        Membership   @relation("MessageSender", fields: [senderMembershipId], references: [id])
+  parentMessage Message?     @relation("MessageThread", fields: [threadId], references: [id])
+  replies       Message[]    @relation("MessageThread")
+  reactions     Reaction[]
+
+  @@map("messages")
+}
+
+model Reaction {
+  id           String   @id @default(cuid())
+  messageId    String
+  membershipId String
+  emoji        String
+  createdAt    DateTime @default(now())
+
+  // Relationships
+  message    Message    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, membershipId, emoji])
+  @@map("reactions")
+}
+
+// Enums
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MEMBER
+  GUEST
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
+enum ConversationType {
+  CHANNEL
+  DIRECT_MESSAGE
+  GROUP_MESSAGE
+}
+
+enum MessageType {
+  TEXT
+  FILE
+  IMAGE
+  SYSTEM
+}
